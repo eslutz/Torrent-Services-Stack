@@ -1,0 +1,84 @@
+#!/bin/sh
+# Run inside Gluetun's network namespace as its Docker health check.
+# This is the sole writer of lease-dependent qBittorrent preferences.
+unset http_proxy HTTP_PROXY all_proxy ALL_PROXY
+qbt=http://127.0.0.1:8080/api/v2/app
+lease_lost=${TMPDIR:-/tmp}/qbittorrent-lease-lost
+
+# The down hook only records the notification. Docker serializes executions
+# of the health check, which alone applies the preferences.
+if [ "${1:-}" = invalidate ]; then
+    exec mkdir -p "$lease_lost"
+fi
+
+fetch() {
+    timeout 1 wget -qO- "$@"
+}
+
+lease_port() {
+    [ ! -d "$lease_lost" ] || return 1
+    # Require a usable IPv4 address on the same interface qBittorrent will use.
+    ip -4 addr show dev tun0 | grep -q 'inet .*scope global' || return 1
+    lease=$(fetch http://127.0.0.1:8000/v1/portforward) || return 1
+    port=$(printf '%s' "$lease" | sed -nE \
+        -e 's/^[[:space:]]*\{[[:space:]]*"port"[[:space:]]*:[[:space:]]*([1-9][0-9]{0,4})[[:space:]]*\}[[:space:]]*$/\1/p' \
+        -e 's/^[[:space:]]*\{[[:space:]]*"port"[[:space:]]*:[[:space:]]*([1-9][0-9]{0,4})[[:space:]]*,[[:space:]]*"ports"[[:space:]]*:[[:space:]]*\[[[:space:]]*([1-9][0-9]{0,4})[[:space:]]*\][[:space:]]*\}[[:space:]]*$/\1:\2/p')
+    case "$port" in
+        *:*)
+            [ "${port%:*}" = "${port#*:}" ] || return 1
+            port=${port%:*}
+            ;;
+    esac
+    [ -n "$port" ] && [ "$port" -le 65535 ] || return 1
+    printf '%s\n' "$port"
+}
+
+set_binding() {
+    fetch --post-data "json={\"listen_port\":$1,\"current_network_interface\":\"$2\",\"random_port\":false,\"upnp\":false}" \
+        "$qbt/setPreferences" >/dev/null
+}
+
+preference_is() {
+    printf '%s' "$prefs" | tr '\n' ' ' | grep -Eq "\"$1\"[[:space:]]*:[[:space:]]*$2[[:space:]]*[,}]"
+}
+
+healthy=0
+timeout 1 /gluetun-entrypoint healthcheck || healthy=$?
+port=
+if [ "$healthy" -eq 0 ]; then
+    port=$(lease_port) || port=
+fi
+
+# qBittorrent depends on Gluetun health at startup. Its API readiness must
+# never determine Docker health, or the two services could wait on each other.
+if prefs=$(fetch "$qbt/preferences"); then
+    # Consume a down notification before parking, even if Gluetun has already
+    # reacquired the same port. A new notification during the write survives.
+    reset=0
+    if rmdir "$lease_lost" 2>/dev/null; then
+        reset=1
+        port=
+    fi
+    if [ -z "$port" ]; then
+        # qBittorrent can represent port 0 as random. Loopback is the barrier.
+        if ! preference_is current_network_interface '"lo"' || ! preference_is upnp false; then
+            if ! set_binding 0 lo; then
+                [ "$reset" -eq 0 ] || mkdir -p "$lease_lost"
+                echo 'qBittorrent loopback update failed' >&2
+            fi
+        fi
+    elif ! preference_is current_network_interface '"tun0"' ||
+         ! preference_is listen_port "$port" ||
+         ! preference_is random_port false ||
+         ! preference_is upnp false; then
+        # Recheck after reading preferences, then check again even if the
+        # update timed out. A timed-out HTTP write may have reached the server.
+        if timeout 1 /gluetun-entrypoint healthcheck && [ "$(lease_port)" = "$port" ]; then
+            set_binding "$port" tun0 || echo 'qBittorrent forwarded-port update failed' >&2
+        fi
+        if ! timeout 1 /gluetun-entrypoint healthcheck || [ "$(lease_port)" != "$port" ]; then
+            set_binding 0 lo || echo 'qBittorrent loopback update failed' >&2
+        fi
+    fi
+fi
+exit "$healthy"

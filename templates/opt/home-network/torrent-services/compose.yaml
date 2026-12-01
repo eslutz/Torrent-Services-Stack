@@ -28,24 +28,23 @@ services:
       VPN_TYPE: wireguard
       PORT_FORWARD_ONLY: "on"
       VPN_PORT_FORWARDING: "on"
-      VPN_PORT_FORWARDING_UP_COMMAND: >-
-        /bin/sh -c 'wget -O- -nv --retry-connrefused --post-data "json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}" http://127.0.0.1:8080/api/v2/app/setPreferences'
-      VPN_PORT_FORWARDING_DOWN_COMMAND: >-
-        /bin/sh -c 'wget -O- -nv --retry-connrefused --post-data "json={\"listen_port\":0,\"current_network_interface\":\"lo\"}" http://127.0.0.1:8080/api/v2/app/setPreferences'
+      VPN_PORT_FORWARDING_UP_COMMAND: ""
+      VPN_PORT_FORWARDING_DOWN_COMMAND: /bin/sh /reconcile-qbittorrent-port invalidate
       FIREWALL_INPUT_PORTS: "8080"
       HTTP_CONTROL_SERVER_ADDRESS: "127.0.0.1:8000"
     volumes:
       - ./data/gluetun:/gluetun
       - ./config/gluetun/auth.toml:/gluetun/auth/config.toml:ro
+      - ./config/gluetun/reconcile-qbittorrent-port:/reconcile-qbittorrent-port:ro
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
     logging: *media-logging
     healthcheck:
       test:
         - CMD
-        - /gluetun-entrypoint
-        - healthcheck
-      interval: 30s
+        - /bin/sh
+        - /reconcile-qbittorrent-port
+      interval: 10s
       timeout: 10s
       retries: 5
       start_period: 30s

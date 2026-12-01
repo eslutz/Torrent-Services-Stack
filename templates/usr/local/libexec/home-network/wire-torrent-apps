@@ -558,7 +558,6 @@ else:
 import json, sys
 p = json.load(sys.stdin)
 want = {"disk_io_type": 3, "random_port": False, "upnp": False, "bypass_local_auth": True,
-        "current_network_interface": "tun0",
         "reannounce_when_address_changed": True,
         "save_path": "/staging/downloads/complete", "temp_path_enabled": True,
         "temp_path": "/staging/downloads/incomplete",
@@ -572,6 +571,8 @@ want = {"disk_io_type": 3, "random_port": False, "upnp": False, "bypass_local_au
         "max_active_torrents": -1, "max_active_uploads": -1,
         "merge_trackers": True}
 bad = [(k, p.get(k), v) for k, v in want.items() if p.get(k) != v]
+if p.get("current_network_interface") not in ("tun0", "lo"):
+    bad.append(("current_network_interface", p.get("current_network_interface"), "tun0 or lo"))
 if "gluetun" not in (p.get("web_ui_domain_list") or ""):
     bad.append(("web_ui_domain_list", p.get("web_ui_domain_list"), "must contain gluetun"))
 for k, got, exp in bad:

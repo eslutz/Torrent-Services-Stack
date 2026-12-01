@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as temporary:
         if not isinstance(document.get('formats'),list):raise SystemExit('invalid example custom-format input')
     compose=(app/'compose.yaml').read_text()
     qbt=(app/'config/qbittorrent/qBittorrent.conf').read_text()
-    for required in ['network_mode: service:gluetun','VPN_PORT_FORWARDING_UP_COMMAND','VPN_PORT_FORWARDING_DOWN_COMMAND','{{PORT}}','{{VPN_INTERFACE}}','cap_drop:','startPaused: "true"']:
+    for required in ['network_mode: service:gluetun','VPN_PORT_FORWARDING_UP_COMMAND: ""','VPN_PORT_FORWARDING_DOWN_COMMAND: /bin/sh /reconcile-qbittorrent-port invalidate','/reconcile-qbittorrent-port','cap_drop:','startPaused: "true"']:
         if required not in compose:raise SystemExit('missing invariant: '+required)
     if 'Session\\Interface=tun0' not in qbt or 'WebUI\\LocalHostAuth=false' not in qbt:raise SystemExit('qBittorrent isolation/hook contract changed')
     lock=output/'etc/home-network/image-locks/torrent-services.env'
