@@ -21,7 +21,14 @@ def render(templates, settings, output):
     if set(comments) - set(files):
         raise ValueError('comment metadata must name an existing template')
     rendered = {}
+    root = 'opt/home-network/torrent-services'
+    split = f'{root}/compose.core.yaml' in files
+    fragment = f'{root}/compose.tunarr.yaml'
+    values.setdefault('TUNARR_PORTS', '')
+    values.setdefault('TUNARR_EXTRA_MOUNTS', '')
     for relative, path in files.items():
+        if relative == fragment and not settings.get('include_tunarr', split):
+            continue
         text = path.read_text()
         missing = set(TOKEN.findall(text)) - set(values)
         if missing:
@@ -40,6 +47,18 @@ def render(templates, settings, output):
                 raise ValueError('annotations may only contain comment lines')
             lines.insert(index, line)
         rendered[relative] = (''.join(lines), path.stat().st_mode & 0o777)
+    if fragment in rendered:
+        service, _ = rendered.pop(fragment)
+        target = f'{root}/compose.core.yaml' if split else f'{root}/compose.yaml'
+        content, mode = rendered[target]
+        if split:
+            content += service
+        else:
+            before, boundary, after = content.partition('\nsecrets:\n')
+            if not boundary:
+                raise ValueError('missing Compose service boundary')
+            content = before + service + boundary + after
+        rendered[target] = (content, mode)
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)

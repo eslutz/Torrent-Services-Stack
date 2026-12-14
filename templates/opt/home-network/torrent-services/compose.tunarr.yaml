@@ -1,0 +1,30 @@
+  tunarr:
+    image: ${TUNARR_IMAGE:?TUNARR_IMAGE must name an explicit update channel}
+    container_name: tunarr
+    profiles: [torrent-ready]
+    restart: unless-stopped
+    init: true
+@@TUNARR_PORTS@@    environment:
+      TZ: @@TIMEZONE@@
+      NODE_EXTRA_CA_CERTS: /run/trust/root.pem
+      TUNARR_SERVER_TRUST_PROXY: "true"
+    volumes:
+@@TUNARR_EXTRA_MOUNTS@@      - type: bind
+        source: @@STATE_ROOT@@/tunarr
+        target: /config/tunarr
+        bind: {create_host_path: false}
+      - type: bind
+        source: @@CONFIG_ROOT@@/ca/@@CLIENT_CA_FILENAME@@
+        target: /run/trust/root.pem
+        read_only: true
+        bind: {create_host_path: false}
+    cpus: 2
+    mem_limit: 3g
+    security_opt: [no-new-privileges:true]
+    logging: *media-logging
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8000/web/').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
