@@ -63,8 +63,16 @@ jobs:
                   for path in output.rglob("*")
                   if path.is_file()
               }
-              if source_files != rendered_files:
-                  raise SystemExit("rendered file set differs from templates")
+              app = "opt/home-network/torrent-services"
+              fragments = {
+                  f"{app}/compose.{group}.yaml"
+                  for group in ("core", "support", "optional", "tunarr")
+              }
+              if missing := fragments - source_files:
+                  raise SystemExit(f"missing Compose fragments: {sorted(missing)}")
+              expected = (source_files - fragments) | {f"{app}/compose.yaml"}
+              if expected != rendered_files:
+                  raise SystemExit(f"unexpected rendered layout: {sorted(expected ^ rendered_files)}")
               token = re.compile(r"@@[A-Z][A-Z0-9_]*@@")
               for path in output.rglob("*"):
                   if path.is_file() and token.search(path.read_text()):
