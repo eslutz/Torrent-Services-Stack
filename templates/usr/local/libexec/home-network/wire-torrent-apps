@@ -524,7 +524,7 @@ qbt_wiring() {
   categories=$(api qbittorrent GET http://127.0.0.1:8080/api/v2/torrents/categories '' '' application/json </dev/null)
   expect "$categories" 2 'qBittorrent categories read'
   for category in shows movies; do
-    want_path=/staging/downloads/complete/$category
+    want_path=@@PRIMARY_STAGING_CONTAINER@@/downloads/complete/$category
     state=$(body_of "$categories" | CAT="$category" WANT="$want_path" py '
 import json, os, sys
 categories = json.load(sys.stdin)
@@ -549,7 +549,7 @@ else:
         printf 'qBittorrent category %s: repointed to %s\n' "$category" "$want_path" ;;
     esac
   done
-  response=$(printf 'json={"disk_io_type":3,"web_ui_domain_list":"@@QBITTORRENT_PUBLIC_HOST@@;gluetun","random_port":false,"upnp":false,"reannounce_when_address_changed":true,"save_path":"/staging/downloads/complete","temp_path_enabled":true,"temp_path":"/staging/downloads/incomplete","export_dir":"/staging/torrents","export_dir_fin":"","auto_tmm_enabled":true,"max_seeding_time_enabled":true,"max_seeding_time":20160,"max_ratio_enabled":true,"max_ratio":1.05,"max_ratio_act":0,"max_connec":1000,"max_connec_per_torrent":200,"max_uploads":40,"max_uploads_per_torrent":8,"queueing_enabled":true,"max_active_downloads":6,"max_active_torrents":-1,"max_active_uploads":-1,"merge_trackers":true}' |
+  response=$(printf 'json={"disk_io_type":3,"web_ui_domain_list":"@@QBITTORRENT_PUBLIC_HOST@@;gluetun","random_port":false,"upnp":false,"reannounce_when_address_changed":true,"save_path":"@@PRIMARY_STAGING_CONTAINER@@/downloads/complete","temp_path_enabled":true,"temp_path":"@@PRIMARY_STAGING_CONTAINER@@/downloads/incomplete","export_dir":"@@PRIMARY_STAGING_CONTAINER@@/torrents","export_dir_fin":"","torrent_files_backup_enabled":true,"torrent_files_backup_dir":"@@PRIMARY_STAGING_CONTAINER@@/torrents","torrent_files_finished_backup_dir_enabled":false,"auto_tmm_enabled":true,"max_seeding_time_enabled":true,"max_seeding_time":20160,"max_ratio_enabled":true,"max_ratio":1.05,"max_ratio_act":0,"max_connec":1000,"max_connec_per_torrent":200,"max_uploads":40,"max_uploads_per_torrent":8,"queueing_enabled":true,"max_active_downloads":6,"max_active_torrents":-1,"max_active_uploads":-1,"merge_trackers":true}' |
     api qbittorrent POST http://127.0.0.1:8080/api/v2/app/setPreferences '' '' application/x-www-form-urlencoded)
   expect "$response" 2 'qBittorrent runtime settings'
   prefs=$(api qbittorrent GET http://127.0.0.1:8080/api/v2/app/preferences '' '' application/json </dev/null)
@@ -559,9 +559,8 @@ import json, sys
 p = json.load(sys.stdin)
 want = {"disk_io_type": 3, "random_port": False, "upnp": False, "bypass_local_auth": True,
         "reannounce_when_address_changed": True,
-        "save_path": "/staging/downloads/complete", "temp_path_enabled": True,
-        "temp_path": "/staging/downloads/incomplete",
-        "export_dir": "/staging/torrents", "export_dir_fin": "",
+        "save_path": "@@PRIMARY_STAGING_CONTAINER@@/downloads/complete", "temp_path_enabled": True,
+        "temp_path": "@@PRIMARY_STAGING_CONTAINER@@/downloads/incomplete",
         "auto_tmm_enabled": True,
         "max_seeding_time_enabled": True, "max_seeding_time": 20160,
         "max_ratio_enabled": True, "max_ratio": 1.05, "max_ratio_act": 0,
@@ -570,6 +569,12 @@ want = {"disk_io_type": 3, "random_port": False, "upnp": False, "bypass_local_au
         "queueing_enabled": True, "max_active_downloads": 6,
         "max_active_torrents": -1, "max_active_uploads": -1,
         "merge_trackers": True}
+if "torrent_files_backup_dir" in p:
+    want.update(torrent_files_backup_enabled=True,
+                torrent_files_backup_dir="@@PRIMARY_STAGING_CONTAINER@@/torrents",
+                torrent_files_finished_backup_dir_enabled=False)
+else:
+    want.update(export_dir="@@PRIMARY_STAGING_CONTAINER@@/torrents", export_dir_fin="")
 bad = [(k, p.get(k), v) for k, v in want.items() if p.get(k) != v]
 if p.get("current_network_interface") not in ("tun0", "lo"):
     bad.append(("current_network_interface", p.get("current_network_interface"), "tun0 or lo"))

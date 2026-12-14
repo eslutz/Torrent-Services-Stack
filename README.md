@@ -28,13 +28,26 @@ backups, never Git. Serve `/` on a dedicated HTTPS reverse-proxy hostname and us
 a separate metrics-only key for HTTPS scrapes. The backend admits only the
 configured proxy hosts. Other exporters retain their own native credential files.
 
-## Optional books service
 
-The `books-ready` profile adds one Chaptarr instance with separate ebook and
+The application templates group services in `compose.core.yaml`,
+`compose.support.yaml`, and `compose.optional.yaml`. The renderer assembles
+one installed `compose.yaml` with shared resources and named profiles.
+Jellystat uses the `jellystat` profile and Tdarr uses `media-conversion`.
+Set the top-level `include_tunarr` boolean to true only to run Tunarr in this
+project. It defaults to false for deployments with a separate TV server.
+
+For a separate primary staging disk, set `PRIMARY_STAGING_MOUNT` and
+`PRIMARY_STAGING_UUID` in `values`. The original mount remains visible for
+seeding. Without these settings the existing staging directory handles both
+new downloads and existing payloads.
+
+## Books service
+
+The core `torrent-ready` profile includes one Chaptarr instance with separate ebook and
 audiobook roots. Its staging mount is read-only: completed imports and MP3-to-M4B
 conversion must copy sources and preserve torrent payloads. Native conversion is
 bounded to two CPUs and 2 GiB; configuration and temporary work stay on local
 storage. Run the explicit seed helper after mount checks, then the dedicated
-readiness helper before activation. Do not enable this profile on an existing
-installation without HTTPS, authentication, scoped backend ingress and recovery.
-Use the official stable channel; capture the actual installed image for rollback.
+readiness helper before starting Chaptarr. Its startup requires HTTPS, an
+authenticated UI, and scoped backend ingress. Use the publisher's stable
+release channel and keep the normal application backup schedule active.

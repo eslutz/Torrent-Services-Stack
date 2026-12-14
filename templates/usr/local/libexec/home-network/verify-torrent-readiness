@@ -95,6 +95,18 @@ for tree in "$downloads/incomplete" "$downloads/complete" "$staging_mount/torren
   media_test -w "$tree" || fail "torrent-services cannot write: $tree"
 done
 
+primary_staging=@@PRIMARY_STAGING_MOUNT@@
+primary_uuid=@@PRIMARY_STAGING_UUID@@
+if [ -n "$primary_staging" ]; then
+  [ "$(findmnt -n -o FSTYPE,UUID --mountpoint "$primary_staging")" = "ext4 $primary_uuid" ] ||
+    fail "primary staging SSD is absent or has the wrong filesystem identity"
+  media_test -r "$primary_staging/.home-network-staging" || fail 'primary staging marker is unreadable'
+  for tree in downloads/incomplete downloads/complete torrents; do
+    media_test -d "$primary_staging/$tree" && media_test -w "$primary_staging/$tree" ||
+      fail "primary staging path is absent or unwritable: $tree"
+  done
+fi
+
 [ -f "$key_file" ] || fail "Proton VPN WireGuard key file is absent: $key_file"
 [ "$(stat -c '%U:%G %a' "$key_file")" = 'root:root 600' ] ||
   fail "Proton VPN key file must be root:root 0600: $key_file"

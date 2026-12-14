@@ -22,5 +22,5 @@ for library in books audiobooks; do
   fi
 done
 /usr/bin/setpriv --reuid=@@MEDIA_ID@@ --regid=@@MEDIA_ID@@ --clear-groups -- \
-  mkdir -p -m 0750 @@STAGING_MOUNT@@/downloads/complete/chaptarr
+  mkdir -p -m 0750 @@PRIMARY_STAGING_HOST@@/downloads/complete/chaptarr
 printf 'Chaptarr private state and guarded book roots prepared. No service started.\n'

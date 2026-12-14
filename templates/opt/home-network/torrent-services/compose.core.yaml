@@ -8,6 +8,8 @@ x-media-logging: &media-logging
 
 services:
   gluetun:
+    # Reap orphaned health-check timeout subprocesses.
+    init: true
     image: ${GLUETUN_IMAGE:?GLUETUN_IMAGE must name an explicit update channel}
     container_name: gluetun
     profiles:
@@ -73,6 +75,7 @@ services:
       - type: bind
         source: @@STAGING_MOUNT@@
         target: /staging
+@@PRIMARY_STAGING_BIND@@
     tmpfs:
       - /measure:size=3g,uid=@@MEDIA_ID@@,gid=@@MEDIA_ID@@,mode=0750
     stop_grace_period: 2m
@@ -113,6 +116,7 @@ services:
       - type: bind
         source: @@STAGING_MOUNT@@
         target: /staging
+@@PRIMARY_STAGING_BIND@@
     logging: *media-logging
     healthcheck:
       test:
@@ -150,6 +154,7 @@ services:
       - type: bind
         source: @@STAGING_MOUNT@@
         target: /staging
+@@PRIMARY_STAGING_BIND@@
     logging: *media-logging
     healthcheck:
       test:
@@ -275,6 +280,8 @@ services:
       TZ: @@TIMEZONE@@
       LOG_LEVEL: info
       LANG: en_US.UTF-8
+    volumes:
+      - flaresolverr-config:/config
     shm_size: 1gb
     logging: *media-logging
     healthcheck:
@@ -372,273 +379,10 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  unpackerr:
-    image: ${UNPACKERR_IMAGE:?UNPACKERR_IMAGE must name an explicit update channel}
-    container_name: unpackerr
-    profiles:
-      - torrent-integrations
-    restart: unless-stopped
-    user: "@@MEDIA_ID@@:@@MEDIA_ID@@"
-    depends_on:
-      sonarr:
-        condition: service_healthy
-      radarr:
-        condition: service_healthy
-    environment:
-      TZ: @@TIMEZONE@@
-    volumes:
-      - ./config/unpackerr:/config
-      - type: bind
-        source: @@STAGING_MOUNT@@
-        target: /staging
-    ports:
-      - "${TORRENT_SERVICES_IP:-@@MEDIA_ADDRESS@@}:5656:5656"
-    logging: *media-logging
-    healthcheck:
-      test:
-        - CMD
-        - /usr/bin/wget
-        - -q
-        - --spider
-        - http://127.0.0.1:5656/
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: 90s
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-
-  scraparr:
-    image: ${SCRAPARR_IMAGE:?SCRAPARR_IMAGE must name an explicit update channel}
-    container_name: scraparr
-    profiles:
-      - torrent-integrations
-    restart: always
-    user: "@@MEDIA_ID@@:@@MEDIA_ID@@"
-    depends_on:
-      sonarr:
-        condition: service_healthy
-      radarr:
-        condition: service_healthy
-      prowlarr:
-        condition: service_healthy
-      bazarr:
-        condition: service_healthy
-    environment:
-      SONARR_URL: http://sonarr:8989
-      RADARR_URL: http://radarr:7878
-      PROWLARR_URL: http://prowlarr:9696
-      BAZARR_URL: http://bazarr:6767
-      TZ: @@TIMEZONE@@
-    env_file:
-      - path: @@CONFIG_ROOT@@/secrets/torrent-integrations.env
-        required: false
-    ports:
-      - "${TORRENT_SERVICES_IP:-@@MEDIA_ADDRESS@@}:7100:7100"
-    logging: *media-logging
-    healthcheck:
-      test:
-        - CMD
-        - /usr/bin/wget
-        - -q
-        - --spider
-        - http://127.0.0.1:7100/metrics
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: 90s
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-
-  qbittorrent-exporter:
-    image: ${QBITTORRENT_EXPORTER_IMAGE:?QBITTORRENT_EXPORTER_IMAGE must name an explicit update channel}
-    container_name: qbittorrent-exporter
-    profiles:
-      - torrent-integrations
-    restart: always
-    user: "@@MEDIA_ID@@:@@MEDIA_ID@@"
-    depends_on:
-      qbittorrent:
-        condition: service_healthy
-    environment:
-      QBITTORRENT_BASE_URL: https://@@QBITTORRENT_PUBLIC_HOST@@
-      QBITTORRENT_USERNAME: admin
-      QBITTORRENT_PASSWORD_FILE: /run/secrets/qbittorrent-webui-password
-      QBITTORRENT_COOKIE_NAME: QBT_SID_8080
-      CERTIFICATE_AUTHORITY_PATH: /run/@@CLIENT_CA_FILENAME@@
-      EXPORTER_PORT: "8090"
-      LOG_LEVEL: INFO
-    secrets:
-      - qbittorrent-webui-password
-    volumes:
-      - @@CONFIG_ROOT@@/ca/@@CLIENT_CA_FILENAME@@:/run/@@CLIENT_CA_FILENAME@@:ro
-    ports:
-      - "${TORRENT_SERVICES_IP:-@@MEDIA_ADDRESS@@}:8090:8090"
-    logging: *media-logging
-    healthcheck:
-      test:
-        - CMD
-        - /usr/bin/wget
-        - -q
-        - --spider
-        - http://127.0.0.1:8090/healthz
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: 60s
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-
-
-  alloy:
-    image: ${ALLOY_IMAGE:?ALLOY_IMAGE must name an explicit update channel}
-    container_name: alloy
-    profiles:
-      - monitoring-ready
-    restart: always
-    cgroup: host
-    user: "0:0"
-    command:
-      - run
-      - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy-data
-      - /etc/alloy/config.alloy
-    ports:
-      - "${TORRENT_SERVICES_IP:-@@MEDIA_ADDRESS@@}:12345:12345"
-    volumes:
-      - ./config/alloy:/etc/alloy:ro
-      - ./data/alloy:/var/lib/alloy-data
-      - type: bind
-        source: /var/lib/docker/containers
-        target: /var/lib/docker/containers
-        read_only: true
-      - type: bind
-        source: /run/log/journal
-        target: /run/log/journal
-        read_only: true
-      - type: bind
-        source: /var/log/journal
-        target: /var/log/journal
-        read_only: true
-      - type: bind
-        source: /etc/machine-id
-        target: /etc/machine-id
-        read_only: true
-      - type: bind
-        source: /proc
-        target: /host/proc
-        read_only: true
-      - type: bind
-        source: @@STATE_ROOT@@/metrics
-        target: /host/metrics
-        read_only: true
-      - type: bind
-        source: /etc/os-release
-        target: /etc/os-release
-        read_only: true
-      - type: bind
-        source: /sys
-        target: /sys
-        read_only: true
-    healthcheck:
-      test:
-        - CMD
-        - /bin/bash
-        - -c
-        - exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\r\n\r\n' >&3 && grep -q '200 OK' <&3
-      interval: 15s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-
-  tdarr-server:
-    image: ${TDARR_SERVER_IMAGE:?TDARR_SERVER_IMAGE must name an explicit update channel}
-    container_name: tdarr-server
-    profiles:
-      - media-conversion
-    restart: unless-stopped
-    ports:
-      - "${TORRENT_SERVICES_IP:-@@MEDIA_ADDRESS@@}:8265:8265"
-    environment:
-      PUID: "@@MEDIA_ID@@"
-      PGID: "@@MEDIA_ID@@"
-      UMASK_SET: "077"
-      TZ: @@TIMEZONE@@
-      serverIP: 0.0.0.0
-      serverPort: "8266"
-      webUIPort: "8265"
-      internalNode: "false"
-      inContainer: "true"
-      ffmpegVersion: "7"
-      auth: "true"
-      openBrowser: "false"
-      maxLogSizeMB: "10"
-    volumes:
-      - @@STATE_ROOT@@/tdarr/server:/app/server
-      - @@STATE_ROOT@@/tdarr/configs:/app/configs
-      - @@STATE_ROOT@@/tdarr/logs:/app/logs
-      - @@LIBRARY_MOUNT@@:/data:ro
-      - @@LIBRARY_MOUNT@@/.tdarr-work:/work:ro
-    logging: *media-logging
-    healthcheck:
-      test: [CMD, curl, -fsS, http://127.0.0.1:8266/api/v2/status]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 3m
-    security_opt:
-      - no-new-privileges:true
-
-  tdarr-lenovo-node:
-    image: ${TDARR_NODE_IMAGE:?TDARR_NODE_IMAGE must name an explicit update channel}
-    container_name: tdarr-lenovo-node
-    profiles:
-      - media-conversion
-    restart: unless-stopped
-    depends_on:
-      - tdarr-server
-    cpus: 1.0
-    environment:
-      PUID: "@@MEDIA_ID@@"
-      PGID: "@@MEDIA_ID@@"
-      UMASK_SET: "077"
-      TZ: @@TIMEZONE@@
-      nodeName: @@NODE_NAME@@
-      serverURL: http://tdarr-server:8266
-      inContainer: "true"
-      ffmpegVersion: "7"
-      nodeType: mapped
-      startPaused: "true"
-      transcodecpuWorkers: "1"
-      transcodegpuWorkers: "0"
-      healthcheckcpuWorkers: "0"
-      healthcheckgpuWorkers: "0"
-      maxLogSizeMB: "10"
-    volumes:
-      - @@STATE_ROOT@@/tdarr/configs:/app/configs
-      - @@STATE_ROOT@@/tdarr/logs:/app/logs
-      - @@STATE_ROOT@@/tdarr/cache:/temp
-      - @@LIBRARY_MOUNT@@:/data:ro
-      - @@LIBRARY_MOUNT@@/.tdarr-work:/work
-      - @@APP_ROOT@@/tdarr-tools/dovi_tool-2.3.4:/tools/dovi_tool:ro
-    logging: *media-logging
-    security_opt:
-      - no-new-privileges:true
-
   chaptarr:
     image: ${CHAPTARR_IMAGE:?CHAPTARR_IMAGE must name an explicit stable update channel}
     container_name: chaptarr
-    profiles: [books-ready]
+    profiles: [torrent-ready]
     restart: unless-stopped
     ports:
       - "${TORRENT_SERVICES_IP:-@@MEDIA_ADDRESS@@}:8789:8789"
@@ -666,6 +410,7 @@ services:
         target: /staging
         read_only: true
         bind: {create_host_path: false}
+@@PRIMARY_STAGING_BIND_RO@@
       - type: bind
         source: @@APP_ROOT@@/torrent-services/data/chaptarr-work
         target: /work
@@ -684,14 +429,3 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
-
-secrets:
-  wireguard_private_key:
-    file: @@CONFIG_ROOT@@/secrets/proton-wireguard-private-key
-  qbittorrent-webui-password:
-    file: @@CONFIG_ROOT@@/secrets/qbittorrent-webui-password
-
-volumes:
-  torarr-data:
-    name: torrent-services_torarr-data
-    external: true

@@ -1,0 +1,157 @@
+  tdarr-server:
+    image: ${TDARR_SERVER_IMAGE:?TDARR_SERVER_IMAGE must name an explicit update channel}
+    container_name: tdarr-server
+    profiles:
+      - media-conversion
+    restart: unless-stopped
+    ports:
+      - "${TORRENT_SERVICES_IP:-@@MEDIA_ADDRESS@@}:8265:8265"
+      - "127.0.0.1:8266:8266"
+    environment:
+      PUID: "@@MEDIA_ID@@"
+      PGID: "@@MEDIA_ID@@"
+      UMASK_SET: "077"
+      TZ: @@TIMEZONE@@
+      serverIP: 0.0.0.0
+      serverPort: "8266"
+      webUIPort: "8265"
+      internalNode: "false"
+      inContainer: "true"
+      ffmpegVersion: "7"
+      auth: "true"
+      openBrowser: "false"
+      maxLogSizeMB: "10"
+    volumes:
+      - @@STATE_ROOT@@/tdarr/server:/app/server
+      - @@STATE_ROOT@@/tdarr/configs:/app/configs
+      - @@STATE_ROOT@@/tdarr/logs:/app/logs
+      - @@LIBRARY_MOUNT@@:/data:ro
+      - @@LIBRARY_MOUNT@@/.tdarr-work:/work:ro
+@@TDARR_EXTRA_MOUNTS@@    logging: *media-logging
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8266/api/v2/status]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 3m
+    security_opt:
+      - no-new-privileges:true
+
+  tdarr-lenovo-node:
+    image: ${TDARR_NODE_IMAGE:?TDARR_NODE_IMAGE must name an explicit update channel}
+    container_name: tdarr-lenovo-node
+    profiles:
+      - media-conversion
+    restart: unless-stopped
+    depends_on:
+      - tdarr-server
+    cpus: 1.0
+    environment:
+      PUID: "@@MEDIA_ID@@"
+      PGID: "@@MEDIA_ID@@"
+      UMASK_SET: "077"
+      TZ: @@TIMEZONE@@
+      nodeName: @@NODE_NAME@@
+      serverURL: http://tdarr-server:8266
+      inContainer: "true"
+      ffmpegVersion: "7"
+      nodeType: mapped
+      startPaused: "true"
+      transcodecpuWorkers: "1"
+      transcodegpuWorkers: "0"
+      healthcheckcpuWorkers: "0"
+      healthcheckgpuWorkers: "0"
+      maxLogSizeMB: "10"
+    volumes:
+      - @@STATE_ROOT@@/tdarr/configs:/app/configs
+      - @@STATE_ROOT@@/tdarr/logs:/app/logs
+      - @@STATE_ROOT@@/tdarr/cache:/temp
+      - @@LIBRARY_MOUNT@@:/data:ro
+      - @@LIBRARY_MOUNT@@/.tdarr-work:/work
+      - @@APP_ROOT@@/tdarr-tools/dovi_tool-2.3.4:/tools/dovi_tool:ro
+    logging: *media-logging
+    security_opt:
+      - no-new-privileges:true
+
+  jellystat-db:
+    image: ${JELLYSTAT_DB_IMAGE:?JELLYSTAT_DB_IMAGE must name an explicit update channel}
+    profiles: [jellystat]
+    container_name: jellystat-db
+    restart: unless-stopped
+    mem_limit: 192m
+    shm_size: 64m
+    command: [postgres, -c, shared_buffers=32MB, -c, max_connections=40]
+    environment:
+      POSTGRES_USER: jellystat
+      POSTGRES_DB: jfstat
+      POSTGRES_PASSWORD_FILE: /run/secrets/jellystat-db-password
+    secrets: [jellystat-db-password]
+    volumes:
+      - @@STATE_ROOT@@/jellystat/postgres:/var/lib/postgresql
+    networks: [jellystat-db]
+    healthcheck:
+      test: [CMD, pg_isready, -U, jellystat, -d, jfstat]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+    security_opt: [no-new-privileges:true]
+
+  jellystat:
+    image: ${JELLYSTAT_IMAGE:?JELLYSTAT_IMAGE must name an explicit update channel}
+    profiles: [jellystat]
+    container_name: jellystat
+    restart: unless-stopped
+    mem_limit: 384m
+    depends_on:
+      jellystat-db: {condition: service_healthy}
+    environment:
+      POSTGRES_USER: jellystat
+      POSTGRES_DB: jfstat
+      POSTGRES_IP: jellystat-db
+      POSTGRES_PORT: "5432"
+      FILE__POSTGRES_PASSWORD: /run/secrets/jellystat-db-password
+      FILE__JWT_SECRET: /run/secrets/jellystat-jwt-secret
+      TZ: @@TIMEZONE@@
+      NODE_EXTRA_CA_CERTS: /run/trust/root.pem
+      REJECT_SELF_SIGNED_CERTIFICATES: "true"
+      JF_USE_WEBSOCKETS: "true"
+    secrets: [jellystat-db-password, jellystat-jwt-secret]
+    volumes:
+      - @@CONFIG_ROOT@@/ca/@@CLIENT_CA_FILENAME@@:/run/trust/root.pem:ro
+      - @@STATE_ROOT@@/jellystat/backup-data:/app/backend/backup-data
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "@@MEDIA_ADDRESS@@:3000:3000"
+    networks: [default, jellystat-db]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/auth/isConfigured]
+      interval: 30s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+    security_opt: [no-new-privileges:true]
+
+networks:
+@@MEDIA_NETWORKS@@
+secrets:
+  wireguard_private_key:
+    file: @@CONFIG_ROOT@@/secrets/proton-wireguard-private-key
+  qbittorrent-webui-password:
+    file: @@CONFIG_ROOT@@/secrets/qbittorrent-webui-password
+  jellystat-db-password:
+    file: @@CONFIG_ROOT@@/secrets/jellystat-db-password
+  jellystat-jwt-secret:
+    file: @@CONFIG_ROOT@@/secrets/jellystat-jwt-secret
+
+volumes:
+  torarr-data:
+    name: torrent-services_torarr-data
+    external: true
+  flaresolverr-config:
+@@FLARESOLVERR_VOLUME@@
