@@ -11,23 +11,45 @@ TOKEN = re.compile(r'@@([A-Z][A-Z0-9_]*)@@')
 
 def render(templates, settings, output):
     templates, output = Path(templates), Path(output)
-    values = {'OPTIONAL_WEB_PORTS': '', **settings.get('values', {})}
+    values = {
+        'OPTIONAL_WEB_PORTS': '',
+        'TUNARR_INGRESS': '',
+        'MEDIA_NETWORKS': '  jellystat-db:\n    internal: true\n',
+        'TDARR_EXTRA_MOUNTS': '',
+        'FLARESOLVERR_VOLUME': '    driver: local\n',
+        **settings.get('values', {}),
+    }
+    primary_mount = values.setdefault('PRIMARY_STAGING_MOUNT', '')
+    values.setdefault('PRIMARY_STAGING_UUID', '')
+    values['PRIMARY_STAGING_HOST'] = primary_mount or values.get('STAGING_MOUNT', '/mnt/staging')
+    values['PRIMARY_STAGING_CONTAINER'] = '/staging-ssd' if primary_mount else '/staging'
+    for token, read_only in (('PRIMARY_STAGING_BIND', False), ('PRIMARY_STAGING_BIND_RO', True)):
+        values[token] = ''
+        if primary_mount:
+            values[token] = ('      - type: bind\n'
+                             '        source: ' + json.dumps(primary_mount) + '\n'
+                             '        target: /staging-ssd' +
+                             ('\n        read_only: true' if read_only else ''))
     comments = settings.get('comments', {})
     if 'INDEXER_POLICY' in values and not isinstance(json.loads(values['INDEXER_POLICY']), list):
         raise ValueError('indexer policy must be a JSON array')
     files = {p.relative_to(templates).as_posix(): p for p in templates.rglob('*') if p.is_file()}
+    compose_root = 'opt/home-network/torrent-services'
+    compose_fragments = [f'{compose_root}/compose.{group}.yaml'
+                         for group in ('core', 'support', 'optional')]
     if any(p.is_symlink() for p in templates.rglob('*')):
         raise ValueError('symlinks are not templates')
     if set(comments) - set(files):
         raise ValueError('comment metadata must name an existing template')
     rendered = {}
-    root = 'opt/home-network/torrent-services'
-    split = f'{root}/compose.core.yaml' in files
-    fragment = f'{root}/compose.tunarr.yaml'
+    fragment = f'{compose_root}/compose.tunarr.yaml'
+    include_tunarr = settings.get('include_tunarr', False)
+    if not isinstance(include_tunarr, bool):
+        raise ValueError('include_tunarr must be a boolean')
     values.setdefault('TUNARR_PORTS', '')
     values.setdefault('TUNARR_EXTRA_MOUNTS', '')
     for relative, path in files.items():
-        if relative == fragment and not settings.get('include_tunarr', split):
+        if relative == fragment and not include_tunarr:
             continue
         text = path.read_text()
         missing = set(TOKEN.findall(text)) - set(values)
@@ -47,18 +69,13 @@ def render(templates, settings, output):
                 raise ValueError('annotations may only contain comment lines')
             lines.insert(index, line)
         rendered[relative] = (''.join(lines), path.stat().st_mode & 0o777)
-    if fragment in rendered:
-        service, _ = rendered.pop(fragment)
-        target = f'{root}/compose.core.yaml' if split else f'{root}/compose.yaml'
-        content, mode = rendered[target]
-        if split:
-            content += service
-        else:
-            before, boundary, after = content.partition('\nsecrets:\n')
-            if not boundary:
-                raise ValueError('missing Compose service boundary')
-            content = before + service + boundary + after
-        rendered[target] = (content, mode)
+    if any(part in rendered for part in compose_fragments) or fragment in rendered:
+        if not all(part in rendered for part in compose_fragments):
+            raise ValueError('media Compose fragments are incomplete')
+        sections = [rendered.pop(part)[0] for part in compose_fragments]
+        if fragment in rendered:
+            sections.insert(1, rendered.pop(fragment)[0])
+        rendered[f'{compose_root}/compose.yaml'] = ('\n'.join(sections), 0o644)
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)

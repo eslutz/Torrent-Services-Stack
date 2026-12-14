@@ -15,7 +15,7 @@ for source in @@PROXY_A_ADDRESS@@ @@PROXY_B_ADDRESS@@; do
 done
 /usr/sbin/iptables -A "$chain" -s "$monitoring_host" -p tcp -m multiport --dports "$metrics_ports" -j RETURN
 /usr/sbin/iptables -A "$chain" -p tcp -m multiport --dports "$ports,$metrics_ports" -j DROP
-/usr/sbin/iptables -A "$chain" -j RETURN
+@@TUNARR_INGRESS@@/usr/sbin/iptables -A "$chain" -j RETURN
 
 if ! /usr/sbin/iptables -C DOCKER-USER -i "$services_interface" -j "$chain" >/dev/null 2>&1; then
   /usr/sbin/iptables -I DOCKER-USER 1 -i "$services_interface" -j "$chain"

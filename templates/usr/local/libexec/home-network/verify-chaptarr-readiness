@@ -3,7 +3,7 @@ set -eu
 fail() { printf '%s\n' "$1" >&2; exit 69; }
 @@LIBEXEC_ROOT@@/verify-torrent-readiness >/dev/null
 for path in @@LIBRARY_MOUNT@@/books @@LIBRARY_MOUNT@@/audiobooks \
-  @@LIBRARY_MOUNT@@/.chaptarr-recycle @@STAGING_MOUNT@@/downloads/complete/chaptarr \
+  @@LIBRARY_MOUNT@@/.chaptarr-recycle @@PRIMARY_STAGING_HOST@@/downloads/complete/chaptarr \
   @@APP_ROOT@@/torrent-services/data/chaptarr @@APP_ROOT@@/torrent-services/data/chaptarr-work; do
   [ ! -L "$path" ] || fail "Chaptarr path must not be a symlink: $path"
   /usr/bin/setpriv --reuid=@@MEDIA_ID@@ --regid=@@MEDIA_ID@@ --clear-groups -- \

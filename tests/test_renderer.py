@@ -54,3 +54,28 @@ class ImageReferenceTests(unittest.TestCase):
             self.assertTrue(renderer.valid_image_reference(value), value)
         for value in ('postgres', 'repo/app:', 'repo/app:latest;id', 'repo/app@sha256:short'):
             self.assertFalse(renderer.valid_image_reference(value), value)
+
+class ComposeLayoutTests(unittest.TestCase):
+    def test_rendered_profiles_and_optional_primary_mount(self):
+        import json
+        root = Path(__file__).resolve().parents[1]
+        for bundled in (False, True):
+            with self.subTest(bundled=bundled), tempfile.TemporaryDirectory() as tmp:
+                settings = json.loads((root / 'settings.example.json').read_text())
+                if bundled:
+                    settings['include_tunarr'] = True
+                else:
+                    settings['values'].update(PRIMARY_STAGING_MOUNT='/mnt/fast',
+                                              PRIMARY_STAGING_UUID='test-uuid')
+                out = Path(tmp) / 'rendered'
+                renderer.render(root / 'templates', settings, out)
+                app = out / 'opt/home-network/torrent-services'
+                self.assertEqual(list(app.glob('compose*.yaml')), [app / 'compose.yaml'])
+                text = (app / 'compose.yaml').read_text()
+                self.assertEqual(text.count('\n  tunarr:\n'), int(bundled))
+                self.assertIn('\n  jellystat:\n', text)
+                self.assertIn('127.0.0.1:8266:8266', text)
+                self.assertEqual('target: /staging-ssd' in text, not bundled)
+                config = (app / 'config/qbittorrent/qBittorrent.conf').read_text()
+                stage = '/staging' if bundled else '/staging-ssd'
+                self.assertIn('TorrentExportDirectory=' + stage + '/torrents', config)
