@@ -27,6 +27,27 @@ class RendererTests(unittest.TestCase):
             renderer.render(source, {'values': {'PATH': '$(touch /bad)'}}, root / 'output')
             self.assertEqual((root / 'output/compose.yaml').read_text(), '$(touch /bad) {{PORT}} ${IMAGE}\n')
 
+    def test_arr_completed_removal_policy_is_boolean_and_applied_on_both_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / 'templates'; source.mkdir()
+            template = Path(__file__).resolve().parents[1] / 'templates/usr/local/libexec/home-network/wire-torrent-apps'
+            relevant = [line for line in template.read_text().splitlines() if 'removeCompletedDownloads' in line]
+            self.assertEqual(len(relevant), 2)
+            (source / 'wire').write_text('\n'.join(relevant) + '\n')
+            for name, values, expected in (
+                ('default', {}, 'True'),
+                ('enabled', {'ARR_REMOVE_COMPLETED_DOWNLOADS': True}, 'True'),
+                ('disabled', {'ARR_REMOVE_COMPLETED_DOWNLOADS': False}, 'False'),
+            ):
+                renderer.render(source, {'values': values}, root / name)
+                result = (root / name / 'wire').read_text()
+                self.assertIn('client["removeCompletedDownloads"] = ' + expected, result)
+                self.assertIn('"removeCompletedDownloads": ' + expected + ',', result)
+            with self.assertRaises(ValueError):
+                renderer.render(source, {'values': {'ARR_REMOVE_COMPLETED_DOWNLOADS': 'False'}}, root / 'invalid')
+            self.assertFalse((root / 'invalid').exists())
+
     def test_existing_output_is_never_overwritten(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
