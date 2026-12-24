@@ -123,7 +123,7 @@ print("absent" if client is None else client["id"])')
 import json, os, sys
 client = next(c for c in json.load(sys.stdin) if c.get("id") == int(os.environ["ID"]))
 password = open(os.environ["PASSWORD_FILE"]).read().strip()
-client["removeCompletedDownloads"] = True
+client["removeCompletedDownloads"] = @@ARR_REMOVE_COMPLETED_DOWNLOADS@@
 for f in client.get("fields", []):
     if f.get("name") == "password":
         f["value"] = password
@@ -151,7 +151,7 @@ for f in entry.get("fields", []):
     if f.get("name") == "apiKey":
         f["value"] = ""
 entry.update({"name": "qBittorrent", "enable": True, "protocol": "torrent", "priority": 1,
-              "removeCompletedDownloads": True, "removeFailedDownloads": True, "tags": []})
+              "removeCompletedDownloads": @@ARR_REMOVE_COMPLETED_DOWNLOADS@@, "removeFailedDownloads": True, "tags": []})
 entry.pop("id", None)
 print(json.dumps(entry))')
   response=$(printf '%s' "$payload" | api "$app" POST "http://$base/downloadclient" X-Api-Key "$key" application/json)

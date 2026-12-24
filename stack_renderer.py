@@ -19,6 +19,9 @@ def render(templates, settings, output):
         'FLARESOLVERR_VOLUME': '    driver: local\n',
         **settings.get('values', {}),
     }
+    remove_completed = values.setdefault('ARR_REMOVE_COMPLETED_DOWNLOADS', True)
+    if not isinstance(remove_completed, bool):
+        raise ValueError('ARR_REMOVE_COMPLETED_DOWNLOADS must be a boolean')
     primary_mount = values.setdefault('PRIMARY_STAGING_MOUNT', '')
     values.setdefault('PRIMARY_STAGING_UUID', '')
     values['PRIMARY_STAGING_HOST'] = primary_mount or values.get('STAGING_MOUNT', '/mnt/staging')

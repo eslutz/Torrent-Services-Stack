@@ -33,6 +33,7 @@
     "INGRESS_CHAIN": "MEDIA-INGRESS",
     "LIBRARY_EXPORT_PATH": "/exports/library",
     "STAGING_LABEL": "media-staging",
+    "ARR_REMOVE_COMPLETED_DOWNLOADS": true,
     "INDEXER_POLICY": "[]"
   }
 }
